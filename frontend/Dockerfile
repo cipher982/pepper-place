@@ -18,6 +18,10 @@ COPY . .
 # PUBLIC_URL tells CRA where assets will be served from
 ARG PUBLIC_URL=/pepper
 ENV PUBLIC_URL=${PUBLIC_URL}
+ARG REACT_APP_S3_ENDPOINT
+ARG REACT_APP_S3_BUCKET
+ENV REACT_APP_S3_ENDPOINT=${REACT_APP_S3_ENDPOINT}
+ENV REACT_APP_S3_BUCKET=${REACT_APP_S3_BUCKET}
 
 # Build without pre-rendering (react-snap doesn't work reliably in Docker)
 # Pre-rendering works locally but adds complexity to containerized builds
