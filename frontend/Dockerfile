@@ -1,7 +1,7 @@
 # Multi-stage build for React app
 
 # Stage 1: Build
-FROM node:18-alpine AS builder
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 
@@ -18,6 +18,7 @@ COPY . .
 # PUBLIC_URL tells CRA where assets will be served from
 ARG PUBLIC_URL=/pepper
 ENV PUBLIC_URL=${PUBLIC_URL}
+ENV GENERATE_SOURCEMAP=false
 ARG REACT_APP_S3_ENDPOINT
 ARG REACT_APP_S3_BUCKET
 ENV REACT_APP_S3_ENDPOINT=${REACT_APP_S3_ENDPOINT}

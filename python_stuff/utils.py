@@ -426,7 +426,7 @@ def optimize_video(video_path: str) -> Optional[io.BytesIO]:
     - Framerate: 15fps max (preserving original if lower)
     - Compression: Quality 35 (high compression)
     - Audio: AAC @ 64k
-    - Metadata: Preserved
+    - Metadata: Stripped
     - Container: MP4 with faststart
     
     Optimized for short clips (2-3 seconds) that users will quickly scroll through.
@@ -454,7 +454,7 @@ def optimize_video(video_path: str) -> Optional[io.BytesIO]:
                 "-b:a", "64k",  # Lower audio bitrate
                 # Container settings
                 "-movflags", "+faststart",  # Enable fast start for web playback
-                "-map_metadata", "0",  # Preserve metadata
+                "-map_metadata", "-1",  # Strip metadata and GPS tags
                 temp_mp4.name  # Output file
             ]
             
@@ -484,7 +484,7 @@ def optimize_video(video_path: str) -> Optional[io.BytesIO]:
                     "-b:a", "64k",
                     # Container settings
                     "-movflags", "+faststart",
-                    "-map_metadata", "0",
+                    "-map_metadata", "-1",
                     temp_mp4.name
                 ]
                 
