@@ -85,7 +85,7 @@ const Timeline: React.FC<TimelineProps> = ({
         {...restProps}
         onMouseEnter={() => setShowTooltip(true)}
         onMouseLeave={() => setShowTooltip(false)}
-        onMouseMove={(e) => {
+        onMouseMove={(e: React.MouseEvent<HTMLElement>) => {
           const rect = e.currentTarget.getBoundingClientRect();
           setTooltipPosition(rect.left + rect.width / 2);
         }}

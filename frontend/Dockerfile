@@ -9,7 +9,7 @@ WORKDIR /app
 COPY package*.json ./
 
 # Install dependencies (production only - no react-snap)
-RUN npm ci --only=production
+RUN npm ci --omit=dev
 
 # Copy source
 COPY . .
@@ -30,7 +30,7 @@ RUN SKIP_PREFLIGHT_CHECK=true npm run generate-sitemap && \
     npm run build
 
 # Stage 2: Production
-FROM nginx:alpine
+FROM nginx:stable-alpine
 
 # Copy built app
 COPY --from=builder /app/build /usr/share/nginx/html
