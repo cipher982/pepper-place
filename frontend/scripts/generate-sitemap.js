@@ -5,11 +5,8 @@ const path = require('path');
  * Generates sitemap.xml from manifest.json
  *
  * NOTE: The manifest.json in public/ is a PWA manifest (app metadata),
- * NOT the photo gallery manifest from MinIO. This script currently generates
- * a basic sitemap with just the root URL until we can:
- *   a) Fetch the real manifest from MinIO (requires CORS config)
- *   b) Cache a copy of the manifest locally during build
- *   c) Generate the sitemap server-side
+ * not the photo gallery manifest served from the photos folder. This script
+ * generates a basic sitemap with just the root URL.
  *
  * Usage:
  *   node generate-sitemap.js [manifest-path] [base-url]
@@ -28,7 +25,7 @@ const baseUrl = process.argv[3] ||
 const outputPath = './dist/sitemap.xml';
 
 function generateSitemap() {
-  console.log('⚠️  Note: Generating basic sitemap (photo manifest not accessible during build)');
+  console.log('⚠️  Note: Generating basic sitemap');
 
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
 

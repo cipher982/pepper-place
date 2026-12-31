@@ -26,11 +26,6 @@ export interface TimelinePeriod {
   count: number;
 }
 
-export interface MinioConfig {
-  endpoint: string;
-  bucket: string;
-}
-
 export interface ManifestPhoto {
   id: string;
   path: string;

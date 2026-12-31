@@ -10,6 +10,8 @@ services:
       - "3000"  # Internal only - Caddy reverse proxy handles external access
     environment:
       - NODE_ENV=production
+    volumes:
+      - ./photos:/srv/photos:ro
     networks:
       - coolify
     healthcheck:

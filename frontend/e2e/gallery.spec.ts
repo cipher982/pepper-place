@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const PHOTO_BASE = "https://api.files.drose.io/pepper-photos";
+const PHOTO_BASE = "/photos";
 const MAIN_COLOR = [220, 38, 38];
 
 const photos = [
@@ -18,7 +18,7 @@ const stubs: Record<string, { color: string; width: number; height: number }> = 
 test("main photo is visible in the gallery", async ({ page }) => {
   await page.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, (route) => route.abort());
   await page.route(/^https:\/\/analytics\.drose\.io\//, (route) => route.abort());
-  await page.route(`${PHOTO_BASE}/**`, (route) => {
+  await page.route(`**${PHOTO_BASE}/**`, (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith("/manifest.json")) {
       return route.fulfill({

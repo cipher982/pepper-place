@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, lazy, Suspense } from "react";
+import React, { useState, useEffect, lazy, Suspense } from "react";
 import Timeline from "./components/Timeline";
 import PhotoGallery from "./components/PhotoGallery";
 import usePhotoData from "./hooks/usePhotoData";
@@ -28,16 +28,7 @@ const isDebugMode = (() => {
 })();
 
 function App() {
-  // Check for configuration errors
-  const configError = !import.meta.env.VITE_S3_ENDPOINT || !import.meta.env.VITE_S3_BUCKET;
-
-  // Use config from environment variables (with fallback to prevent undefined)
-  const minioConfig = useMemo(() => ({
-    endpoint: import.meta.env.VITE_S3_ENDPOINT || '',
-    bucket: import.meta.env.VITE_S3_BUCKET || '',
-  }), []);
-  
-  const { photos, timeline, loading, error } = usePhotoData(minioConfig);
+  const { photos, timeline, loading, error } = usePhotoData();
   
   // Flag to track navigation source: either "timeline" or "keyboard" or null
   const [navigationSource, setNavigationSource] = useState<"timeline" | "keyboard" | null>(null);
@@ -103,26 +94,6 @@ function App() {
 
   // Render app content based on loading/error state
   const renderContent = () => {
-    // Show configuration error if env vars missing
-    if (configError) {
-      return (
-        <ErrorState>
-          <h2>Configuration Error</h2>
-          <p>The gallery is not properly configured. Please check environment variables:</p>
-          <ul style={{ textAlign: 'left', display: 'inline-block', marginTop: '1rem' }}>
-            <li>
-              <strong>VITE_S3_ENDPOINT:</strong>{' '}
-              {import.meta.env.VITE_S3_ENDPOINT || <span style={{ color: '#d32f2f' }}>missing</span>}
-            </li>
-            <li>
-              <strong>VITE_S3_BUCKET:</strong>{' '}
-              {import.meta.env.VITE_S3_BUCKET || <span style={{ color: '#d32f2f' }}>missing</span>}
-            </li>
-          </ul>
-        </ErrorState>
-      );
-    }
-
     if (loading) {
       return <LoadingState>Loading Pepper's photos...</LoadingState>;
     }

@@ -15,8 +15,6 @@ export default defineConfig({
     reuseExistingServer: false,
     env: {
       PUBLIC_URL: "",
-      VITE_S3_ENDPOINT: "api.files.drose.io",
-      VITE_S3_BUCKET: "pepper-photos",
     },
   },
 });

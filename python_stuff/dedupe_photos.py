@@ -6,11 +6,9 @@ import argparse
 from datetime import datetime
 import imagehash
 from PIL import Image
-import numpy as np
 import pillow_heif
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import cpu_count
-from tqdm import tqdm
 
 # Register HEIF/HEIC file extensions with Pillow
 pillow_heif.register_heif_opener()
@@ -41,12 +39,7 @@ def find_similar_images(directory, threshold=5):
     # Calculate hashes for all images in parallel
     num_workers = max(1, cpu_count() - 1)  # Leave one CPU free
     with ProcessPoolExecutor(max_workers=num_workers) as executor:
-        results = list(tqdm(
-            executor.map(compute_image_hash, files),
-            total=total_files,
-            desc="Hashing images",
-            unit="img"
-        ))
+        results = list(executor.map(compute_image_hash, files))
     
     # Process results
     for result in results:
@@ -60,8 +53,7 @@ def find_similar_images(directory, threshold=5):
     similar_groups = []
     processed_hashes = set()
     
-    # Use tqdm for the hash comparison process too
-    for h1_str, img_list1 in tqdm(hash_dict.items(), desc="Finding duplicates", unit="hash"):
+    for h1_str, img_list1 in hash_dict.items():
         if h1_str in processed_hashes:
             continue
             
@@ -187,12 +179,7 @@ def create_html_report(similar_groups, output_dir):
     with ProcessPoolExecutor(max_workers=max(1, cpu_count() - 1)) as executor:
         # Pass report_dir as part of the arguments
         group_data = [((i, group), report_dir) for i, group in enumerate(duplicate_groups)]
-        html_fragments = list(tqdm(
-            executor.map(process_group, group_data), 
-            total=len(group_data),
-            desc="Generating HTML report",
-            unit="group"
-        ))
+        html_fragments = list(executor.map(process_group, group_data))
     
     html_content += "".join(html_fragments)
     
@@ -268,12 +255,7 @@ def main():
     # Copy only one image from each group to output directory (in parallel)
     with ProcessPoolExecutor(max_workers=workers) as executor:
         group_data = [(group, output_dir, convert_heic) for group in similar_groups]
-        _ = list(tqdm(
-            executor.map(process_and_copy_image, group_data),
-            total=len(group_data),
-            desc="Copying unique images",
-            unit="group"
-        ))
+        _ = list(executor.map(process_and_copy_image, group_data))
     
     # Create an HTML report
     report_path = create_html_report(similar_groups, output_dir)

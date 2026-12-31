@@ -1,50 +1,28 @@
+import argparse
+import hashlib
+import io
+import json
 import os
 from datetime import datetime
-from minio import Minio
-from minio.error import S3Error
-from PIL import Image
-from PIL.ExifTags import TAGS
-import io
-import hashlib
-from dotenv import load_dotenv
-from tqdm import tqdm
-import tempfile
-import mimetypes
-import json
-import argparse
-from typing import Tuple, List, Dict, Any
-import concurrent.futures
-from functools import partial
-import threading
-from multiprocessing import cpu_count
-from concurrent.futures import ProcessPoolExecutor
+from typing import Any, Dict, List, Tuple
+
 import imagehash
 import pillow_heif
+from PIL import Image
+from PIL.ExifTags import TAGS
 
-# Import utility functions
-from utils import get_exif_date
 from utils import convert_heic_to_jpeg
 from utils import create_video_thumbnail
-from utils import validate_video_file
-from utils import validate_image_file
+from utils import generate_blurhash
+from utils import get_exif_date
 from utils import get_video_metadata
 from utils import optimize_video
-from utils import generate_blurhash
-
-# Load environment variables
-load_dotenv(".env")
-
-# MinIO configuration from environment variables
-assert os.getenv("MINIO_ENDPOINT") is not None, "MINIO_ENDPOINT is not set"
-assert os.getenv("MINIO_ACCESS_KEY") is not None, "MINIO_ACCESS_KEY is not set"
-assert os.getenv("MINIO_SECRET_KEY") is not None, "MINIO_SECRET_KEY is not set"
-MINIO_ENDPOINT = os.getenv("MINIO_ENDPOINT")
-MINIO_ACCESS_KEY = os.getenv("MINIO_ACCESS_KEY")
-MINIO_SECRET_KEY = os.getenv("MINIO_SECRET_KEY")
-BUCKET_NAME = "pepper-photos"
+from utils import validate_image_file
+from utils import validate_video_file
 
 # File paths
 PHOTOS_DIR = "../dog_images"
+OUT_DIR = "../photos"
 
 # Supported file extensions
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".heic", ".heif")
@@ -61,7 +39,7 @@ SKIP_VIDEO_THUMBNAILS = False  # Skip video thumbnail creation
 IMAGE_SIZES = {
     "small": (480, 320),
     "medium": (800, 600),
-    "large": (1600, 1200)
+    "large": (1600, 1200),
 }
 MAIN_IMAGE_FORMAT = "WEBP"  # Modern format for better compression
 MAIN_IMAGE_QUALITY = 75  # Reduced quality for better compression (was 85)
@@ -70,53 +48,6 @@ MAIN_IMAGE_QUALITY = 75  # Reduced quality for better compression (was 85)
 MAX_VIDEO_SIZE_MB = 10  # Maximum video size in MB
 MAX_VIDEO_DURATION_SECONDS = 5  # Maximum video duration in seconds
 
-# Parallelization settings
-MAX_WORKERS_PROCESS = max(os.cpu_count() - 1, 1)  # Leave one CPU free
-MAX_WORKERS_THREAD = 10  # Concurrent uploads
-BATCH_SIZE = 10  # Process files in batches
-
-# Thread-local storage for MinIO clients
-local_minio_clients = threading.local()
-
-
-def setup_minio_client():
-    """Setup and return MinIO client"""
-    # Remove http:// or https:// from endpoint if present
-    endpoint = MINIO_ENDPOINT
-    secure = False
-
-    if endpoint.startswith("https://"):
-        endpoint = endpoint.replace("https://", "")
-        secure = True
-    elif endpoint.startswith("http://"):
-        endpoint = endpoint.replace("http://", "")
-
-    return Minio(
-        endpoint,
-        access_key=MINIO_ACCESS_KEY,
-        secret_key=MINIO_SECRET_KEY,
-        secure=secure,
-    )
-
-
-def get_minio_client():
-    """Get thread-local MinIO client"""
-    if not hasattr(local_minio_clients, "client"):
-        local_minio_clients.client = setup_minio_client()
-    return local_minio_clients.client
-
-
-def ensure_bucket_exists(minio_client):
-    """Create bucket if it doesn't exist"""
-    try:
-        if not minio_client.bucket_exists(BUCKET_NAME):
-            minio_client.make_bucket(BUCKET_NAME)
-            print(f"Created bucket {BUCKET_NAME}")
-        else:
-            print(f"Bucket {BUCKET_NAME} exists")
-    except S3Error as e:
-        print(f"Error checking/creating bucket: {e}")
-
 
 def create_thumbnail(file_path):
     """Create a thumbnail for an image or video"""
@@ -124,7 +55,7 @@ def create_thumbnail(file_path):
     THUMBNAIL_SIZE = (80, 100)
     THUMBNAIL_QUALITY = 70  # Lower quality is fine for small thumbnails
     THUMBNAIL_FORMAT = "WEBP"  # WebP format for better compression
-    
+
     if any(file_path.lower().endswith(ext) for ext in VIDEO_EXTENSIONS):
         if SKIP_VIDEO_THUMBNAILS:
             print("Skipping video thumbnail (disabled)")
@@ -175,13 +106,13 @@ def apply_exif_orientation(image):
         exif = image._getexif()
         if exif is None:
             return image
-            
+
         orientation_key = next((key for key, value in TAGS.items() if value == 'Orientation'), None)
         if orientation_key is None or orientation_key not in exif:
             return image
-            
+
         orientation = exif[orientation_key]
-        
+
         # Orientation values and their corresponding transformations:
         # 1: Normal (no rotation, no flip)
         # 2: Mirrored horizontally
@@ -191,7 +122,7 @@ def apply_exif_orientation(image):
         # 6: Rotated 90 degrees counter-clockwise
         # 7: Mirrored horizontally and rotated 90 degrees clockwise
         # 8: Rotated 90 degrees clockwise
-        
+
         if orientation == 1:
             return image
         elif orientation == 2:
@@ -214,23 +145,34 @@ def apply_exif_orientation(image):
         return image
 
 
-def process_file(file_path: str, dry_run: bool = False) -> Dict[str, Any]:
-    """Process a single media file completely (thumbnailing and uploading)"""
+def write_output(out_dir: str, relative_path: str, buffer: io.BytesIO) -> bool:
+    """Write a buffer to the output folder unless the file already exists."""
+    path = os.path.join(out_dir, relative_path)
+    if os.path.exists(path):
+        return False
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(buffer.getbuffer())
+    return True
+
+
+def process_file(file_path: str, out_dir: str, dry_run: bool = False) -> Dict[str, Any]:
+    """Process a single media file into the output folder."""
     file_name = os.path.basename(file_path)
     file_lower = file_name.lower()
     result = {
-        "file_path": file_path, 
+        "file_path": file_path,
         "file_name": file_name,
         "file_size": 0,
         "success": False,
-        "error": None
+        "error": None,
     }
-    
+
     # Validate file exists
     if not os.path.exists(file_path):
         result["error"] = f"File not found: {file_path}"
         return result
-    
+
     # Get file size only after confirming it exists
     file_size = os.path.getsize(file_path)
     result["file_size"] = file_size
@@ -254,25 +196,52 @@ def process_file(file_path: str, dry_run: bool = False) -> Dict[str, Any]:
         is_heic = any(file_lower.endswith(ext) for ext in (".heic", ".heif"))
         is_video = any(file_lower.endswith(ext) for ext in VIDEO_EXTENSIONS)
 
+        if is_video:
+            media_key = f"media/{year}/{month:02d}/{file_hash}.mp4"
+            expected_media_keys = [media_key]
+        else:
+            media_key = f"media/{year}/{month:02d}/{file_hash}_large.webp"
+            expected_media_keys = [
+                f"media/{year}/{month:02d}/{file_hash}_{size_name}.webp"
+                for size_name in IMAGE_SIZES
+            ]
+
+        thumbnail_key = f"thumbnails/{year}/{month:02d}/{file_hash}.webp"
+        expected_outputs = list(expected_media_keys)
+        if not (is_video and SKIP_VIDEO_THUMBNAILS):
+            expected_outputs.append(thumbnail_key)
+
+        if not dry_run and all(
+            os.path.exists(os.path.join(out_dir, relative_path))
+            for relative_path in expected_outputs
+        ):
+            result["timestamp"] = timestamp
+            result["media_key"] = media_key
+            result["year"] = year
+            result["month"] = month
+            result["skipped"] = True
+            result["success"] = True
+            return result
+
         # Validate video files before processing
         if is_video:
             is_valid, validation_msg = validate_video_file(file_path)
-            
+
             # Check if video exceeds size or duration limits
             if is_valid:
                 duration, size_mb = get_video_metadata(file_path)
                 if duration is not None and duration > MAX_VIDEO_DURATION_SECONDS:
                     is_valid = False
                     validation_msg = f"Video too long: {duration:.2f}s (max {MAX_VIDEO_DURATION_SECONDS}s)"
-                
+
                 if size_mb is not None and size_mb > MAX_VIDEO_SIZE_MB:
                     is_valid = False
                     validation_msg = f"Video too large: {size_mb:.2f}MB (max {MAX_VIDEO_SIZE_MB}MB)"
-            
+
             if not is_valid:
                 result["error"] = f"Invalid video: {validation_msg}"
                 return result
-                
+
         # Validate image files
         elif not is_video:
             # Validate non-HEIC images (HEIC gets special handling during conversion)
@@ -282,32 +251,19 @@ def process_file(file_path: str, dry_run: bool = False) -> Dict[str, Any]:
                     result["error"] = f"Invalid image: {img_msg}"
                     return result
 
-        # Get the thread-local MinIO client if needed
-        minio_client = None if dry_run else get_minio_client()
-        
         # Initialize blurhash
         blur_hash = None
 
-        # MAIN MEDIA UPLOAD - Process based on file type
-        media_key = None
+        # MAIN MEDIA OUTPUT - Process based on file type
         media_sizes = {}
         media_dimensions = {}
-        
+
         if is_video:
-            # For videos, optimize and upload
+            # For videos, optimize and write
             optimized_buffer = optimize_video(file_path)
             if optimized_buffer:
-                media_key = f"media/{year}/{month:02d}/{file_hash}.mp4"
-                media_size = optimized_buffer.getbuffer().nbytes
-                
                 if not dry_run:
-                    minio_client.put_object(
-                        BUCKET_NAME,
-                        media_key,
-                        optimized_buffer,
-                        media_size,
-                        content_type="video/mp4",
-                    )
+                    write_output(out_dir, media_key, optimized_buffer)
             else:
                 result["error"] = "Failed to optimize video"
                 return result
@@ -315,24 +271,14 @@ def process_file(file_path: str, dry_run: bool = False) -> Dict[str, Any]:
             # For images, create optimized version in multiple sizes
             size_buffers, size_dims = create_main_image(file_path)
             if size_buffers:
-                # Use 'large' as the primary media_key for backward compatibility
-                media_key = f"media/{year}/{month:02d}/{file_hash}_large.webp"
-                
                 for size_name, buffer in size_buffers.items():
                     current_key = f"media/{year}/{month:02d}/{file_hash}_{size_name}.webp"
-                    current_size = buffer.getbuffer().nbytes
                     media_sizes[size_name] = current_key
                     media_dimensions[size_name] = size_dims[size_name]
-                    
+
                     if not dry_run:
-                        minio_client.put_object(
-                            BUCKET_NAME,
-                            current_key,
-                            buffer,
-                            current_size,
-                            content_type="image/webp",
-                        )
-                
+                        write_output(out_dir, current_key, buffer)
+
                 # Generate BlurHash from the large buffer
                 large_buffer = size_buffers.get("large")
                 if large_buffer:
@@ -343,34 +289,19 @@ def process_file(file_path: str, dry_run: bool = False) -> Dict[str, Any]:
                 result["error"] = "Failed to create optimized images"
                 return result
 
-        # Create and upload thumbnail
-        # Skip thumbnail creation if video validation failed or image is invalid
-        if is_video and (not is_valid):
-            result["error"] = "Skipping thumbnail for invalid video"
-            return result
-
-        # Create thumbnail
+        # Create and write thumbnail
         thumb_buffer = create_thumbnail(file_path)
         if thumb_buffer:
-            thumbnail_key = f"thumbnails/{year}/{month:02d}/{file_hash}.webp"
-            thumb_size = thumb_buffer.getbuffer().nbytes
-            
-            # If we didn't get a blurhash from the main image (e.g. video), 
+            # If we didn't get a blurhash from the main image (e.g. video),
             # try to get it from the thumbnail
             if not blur_hash:
                 thumb_buffer.seek(0)
                 blur_hash = generate_blurhash(thumb_buffer)
                 thumb_buffer.seek(0)
-            
+
             if not dry_run:
-                minio_client.put_object(
-                    BUCKET_NAME,
-                    thumbnail_key,
-                    thumb_buffer,
-                    thumb_size,
-                    content_type="image/webp",
-                )
-        else:
+                write_output(out_dir, thumbnail_key, thumb_buffer)
+        elif not (is_video and SKIP_VIDEO_THUMBNAILS):
             result["error"] = "Thumbnail creation failed"
             return result
 
@@ -382,7 +313,8 @@ def process_file(file_path: str, dry_run: bool = False) -> Dict[str, Any]:
         result["year"] = year
         result["month"] = month
         result["blur_hash"] = blur_hash
-        
+        result["skipped"] = False
+
         result["success"] = True
         return result
 
@@ -391,47 +323,62 @@ def process_file(file_path: str, dry_run: bool = False) -> Dict[str, Any]:
         return result
 
 
-def generate_manifest(minio_client):
+def load_metadata(out_dir: str) -> Dict[str, Any]:
+    metadata_path = os.path.join(out_dir, "metadata.json")
+    try:
+        with open(metadata_path, "r") as f:
+            metadata = json.load(f)
+        if isinstance(metadata, dict) and isinstance(metadata.get("files"), dict):
+            return metadata
+    except Exception:
+        pass
+    return {"files": {}}
+
+
+def save_metadata(out_dir: str, metadata: Dict[str, Any]) -> None:
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, "metadata.json"), "w") as f:
+        json.dump(metadata, f, indent=2)
+
+
+def generate_manifest(out_dir: str) -> bool:
     """
-    Generate a manifest.json file containing metadata for all photos in the bucket.
+    Generate a manifest.json file containing metadata for all photos in the output folder.
     """
     print("Generating manifest file...")
 
     try:
-        # Load metadata.json
-        metadata = {"files": {}}
-        try:
-            minio_client.stat_object(BUCKET_NAME, "metadata.json")
-            temp_file = tempfile.NamedTemporaryFile(delete=False)
-            minio_client.fget_object(BUCKET_NAME, "metadata.json", temp_file.name)
-            with open(temp_file.name, 'r') as f:
-                metadata = json.load(f)
-            os.unlink(temp_file.name)
-        except Exception:
-            pass
-        
-        # List all objects in media/
-        objects = list(minio_client.list_objects(BUCKET_NAME, prefix="media/", recursive=True))
-        
+        metadata = load_metadata(out_dir)
+
+        # List all files in media/
+        objects = []
+        media_root = os.path.join(out_dir, "media")
+        if os.path.isdir(media_root):
+            for root, _, files in os.walk(media_root):
+                for file_name in files:
+                    full_path = os.path.join(root, file_name)
+                    relative_path = os.path.relpath(full_path, out_dir).replace(os.sep, "/")
+                    objects.append((relative_path, os.path.getsize(full_path)))
+        objects.sort(key=lambda item: item[0])
+
         # Group objects by content hash (the part before the size suffix)
         photo_entries = {}
-        
-        for obj in objects:
-            path_parts = obj.object_name.split("/")
+
+        for object_name, object_size in objects:
+            path_parts = object_name.split("/")
             if len(path_parts) < 4:
                 continue
-                
+
             year = int(path_parts[1])
             month = int(path_parts[2])
             full_filename = path_parts[3]
-            
+
             # Determine base filename and size if applicable
             # Example: hash123_small.webp -> base: hash123, size: small
             # Example: hash456.mp4 -> base: hash456, size: None
-            
             size_suffix = None
             base_id = full_filename
-            
+
             if "_" in full_filename:
                 base_id = full_filename.rsplit("_", 1)[0]
                 suffix_part = full_filename.rsplit("_", 1)[1]
@@ -442,41 +389,41 @@ def generate_manifest(minio_client):
 
             # Unique key for grouping: media/YEAR/MONTH/BASE_ID
             group_key = f"media/{year}/{month:02d}/{base_id}"
-            
+
             if group_key not in photo_entries:
                 photo_entries[group_key] = {
                     "id": group_key,
                     "year": year,
                     "month": month,
-                    "filename": full_filename, # Will be replaced by primary
-                    "path": obj.object_name,    # Will be replaced by primary
+                    "filename": full_filename,  # Will be replaced by primary
+                    "path": object_name,        # Will be replaced by primary
                     "sizes": {},
                     "dimensions": {},
                     "timestamp": None,
                     "blur_hash": None,
-                    "size": 0
+                    "size": 0,
                 }
-            
+
             entry = photo_entries[group_key]
-            
+
             # If it has a size suffix, add to sizes dict
             if size_suffix:
-                entry["sizes"][size_suffix] = obj.object_name
+                entry["sizes"][size_suffix] = object_name
                 # Use 'large' as the primary path if available
                 if size_suffix == "large":
-                    entry["path"] = obj.object_name
+                    entry["path"] = object_name
                     entry["filename"] = full_filename
             else:
                 # Video or unsized image
-                entry["path"] = obj.object_name
+                entry["path"] = object_name
                 entry["filename"] = full_filename
-            
+
             # Cumulative size
-            entry["size"] += obj.size
-            
+            entry["size"] += object_size
+
             # Merge metadata if available
             # Try to match by this object's name OR the group's primary path
-            meta = metadata.get("files", {}).get(obj.object_name)
+            meta = metadata.get("files", {}).get(object_name)
             if meta:
                 if meta.get("timestamp"): entry["timestamp"] = meta["timestamp"]
                 if meta.get("blur_hash"): entry["blur_hash"] = meta["blur_hash"]
@@ -494,15 +441,15 @@ def generate_manifest(minio_client):
                         entry["timestamp"] = meta["timestamp"]
                         if not entry["blur_hash"]: entry["blur_hash"] = meta.get("blur_hash")
                         break
-            
+
             final_photos.append(entry)
 
         # Sort photos by timestamp
         final_photos.sort(key=lambda p: (
             p["timestamp"] if p["timestamp"] else f"{p['year']}-{p['month']:02d}-01T00:00:00",
-            p["year"], 
+            p["year"],
             p["month"],
-            p["id"]
+            p["id"],
         ))
 
         # Generate timeline data
@@ -522,15 +469,12 @@ def generate_manifest(minio_client):
             "total_photos": len(final_photos),
         }
 
-        # Save and upload manifest
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as temp_file:
-            json.dump(manifest, temp_file, indent=2)
-            temp_file_path = temp_file.name
+        # Save manifest
+        os.makedirs(out_dir, exist_ok=True)
+        with open(os.path.join(out_dir, "manifest.json"), "w") as f:
+            json.dump(manifest, f, indent=2)
 
-        minio_client.fput_object(BUCKET_NAME, "manifest.json", temp_file_path, content_type="application/json")
-        os.unlink(temp_file_path)
-
-        print(f"✓ Manifest uploaded with {len(final_photos)} photos")
+        print(f"✓ Manifest written with {len(final_photos)} photos")
         return True
 
     except Exception as e:
@@ -540,21 +484,21 @@ def generate_manifest(minio_client):
         return False
 
 
-def upload_photos(photos_dir: str, dry_run=False, dedupe=False, threshold=5, skip_invalid=True):
-    """Upload photos and videos to MinIO with year/month structure using parallel processing"""
+def build_photos(photos_dir: str, out_dir: str, dry_run=False, dedupe=False, threshold=5, skip_invalid=True):
+    """Build photos and videos into a folder with year/month structure."""
     if dry_run:
-        print(f"DRY RUN: Testing media processing from {photos_dir} (no uploads will occur)")
+        print(f"DRY RUN: Testing media processing from {photos_dir} (no files will be written)")
     else:
-        print(f"Uploading media from {photos_dir} to MinIO using {MAX_WORKERS_PROCESS} processes and {MAX_WORKERS_THREAD} threads")
-        minio_client = setup_minio_client()
-        ensure_bucket_exists(minio_client)
+        print(f"Building media from {photos_dir} into {out_dir}")
 
-    # Initialize mimetypes
-    mimetypes.init()
-
-    # First, collect all eligible files
+    # Collect all eligible files
     eligible_files = []
-    for root, _, files in os.walk(photos_dir):
+    out_real = os.path.realpath(out_dir)
+    for root, dirs, files in os.walk(photos_dir):
+        dirs[:] = [
+            directory for directory in dirs
+            if os.path.realpath(os.path.join(root, directory)) != out_real
+        ]
         for file in files:
             file_lower = file.lower()
             if (
@@ -566,75 +510,49 @@ def upload_photos(photos_dir: str, dry_run=False, dedupe=False, threshold=5, ski
     # Apply deduplication if enabled
     if dedupe:
         print(f"Applying deduplication with threshold {threshold}...")
-        
+
         # Separate images and videos
         image_files = [f for f in eligible_files if any(f.lower().endswith(ext) for ext in IMAGE_EXTENSIONS)]
         video_files = [f for f in eligible_files if any(f.lower().endswith(ext) for ext in VIDEO_EXTENSIONS)]
-        
+
         # Only deduplicate images, keep all videos
         unique_images = filter_duplicates(image_files, threshold, skip_invalid)
-        
+
         # Record original count for reporting
         original_count = len(eligible_files)
-        
+
         # Combine unique images with all videos
         eligible_files = unique_images + video_files
-        
+
         print(f"After deduplication: {len(eligible_files)} of {original_count} files will be processed")
 
     total_files = len(eligible_files)
     if total_files == 0:
-        print("No media files found to upload")
-        return
+        print("No media files found to process")
 
-    # Calculate total size for progress tracking
-    total_size = sum(os.path.getsize(f) for f in eligible_files)
-    print(f"Found {total_files} media files to process (Total: {total_size / (1024*1024):.2f} MB)")
-
-    # Create progress bar for overall progress
-    progress_bar = tqdm(total=total_size, desc="Overall progress", unit="B", unit_scale=True)
-    
-    # Process files in parallel
     results = []
     error_files = []
-    
-    # Create a partial function with dry_run parameter
-    process_file_with_dryrun = partial(process_file, dry_run=dry_run)
-    
-    # Use ProcessPoolExecutor for CPU-bound processing (thumbnails, image processing)
-    with concurrent.futures.ProcessPoolExecutor(max_workers=MAX_WORKERS_PROCESS) as executor:
-        # Process files in parallel
-        future_to_file = {executor.submit(process_file_with_dryrun, file_path): file_path for file_path in eligible_files}
-        
-        for future in concurrent.futures.as_completed(future_to_file):
-            file_path = future_to_file[future]
-            file_size = os.path.getsize(file_path)
-            
-            try:
-                result = future.result()
-                results.append(result)
-                
-                if result.get("error"):
-                    error_files.append((file_path, result["error"]))
-                
-                # Update progress bar
-                progress_bar.update(file_size)
-                
-            except Exception as e:
-                error_files.append((file_path, f"Processing error: {e}"))
-                progress_bar.update(file_size)
 
-    progress_bar.close()
-    
+    for file_path in eligible_files:
+        result = process_file(file_path, out_dir, dry_run)
+        results.append(result)
+
+        if result.get("error"):
+            error_files.append((file_path, result["error"]))
+        if result.get("skipped"):
+            print(f"Skipping existing output: {os.path.basename(file_path)}")
+
     # Calculate success statistics
     success_count = sum(1 for r in results if r.get("success", False))
-    processed_size = sum(r.get("file_size", 0) for r in results if r.get("success", False))
-    
+    skipped_count = sum(1 for r in results if r.get("skipped", False))
+    processed_count = success_count - skipped_count
+    processed_size = sum(r.get("file_size", 0) for r in results if r.get("success", False) and not r.get("skipped", False))
+
     if dry_run:
         print(f"Dry run completed: Successfully processed {success_count} of {total_files} media files")
     else:
-        print(f"Uploaded {success_count} of {total_files} media files to MinIO")
-        print(f"Total data transferred: {processed_size / (1024*1024):.2f} MB")
+        print(f"Built {processed_count} and skipped {skipped_count} of {total_files} media files")
+        print(f"Total input data processed: {processed_size / (1024*1024):.2f} MB")
 
     # Report errors
     if error_files:
@@ -644,63 +562,29 @@ def upload_photos(photos_dir: str, dry_run=False, dedupe=False, threshold=5, ski
     else:
         print("No errors found. All files processed successfully.")
 
-    # Generate and upload the manifest file
-    if not dry_run and success_count > 0:
-        # Store detailed metadata for uploaded files to allow proper sorting
-        if any(r.get("timestamp") for r in results if r.get("success", False)):
-            # To store metadata about processed files - create or update metadata files
-            try:
-                # First check if metadata.json exists
-                metadata_exists = False
-                try:
-                    minio_client.stat_object(BUCKET_NAME, "metadata.json")
-                    metadata_exists = True
-                except Exception:
-                    pass
-                
-                if metadata_exists:
-                    # Get existing metadata
-                    temp_file = tempfile.NamedTemporaryFile(delete=False)
-                    minio_client.fget_object(BUCKET_NAME, "metadata.json", temp_file.name)
-                    with open(temp_file.name, 'r') as f:
-                        metadata = json.load(f)
-                else:
-                    metadata = {"files": {}}
-                
-                # Add metadata from successful uploads
-                for result in results:
-                    if result.get("success") and result.get("media_key") and result.get("timestamp"):
-                        metadata["files"][result["media_key"]] = {
-                            "timestamp": result["timestamp"],
-                            "year": result["year"],
-                            "month": result["month"],
-                            "blur_hash": result.get("blur_hash"),
-                            "media_sizes": result.get("media_sizes", {}),
-                            "media_dimensions": result.get("media_dimensions", {})
-                        }
-                
-                # Write updated metadata back
-                with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as temp_file:
-                    json.dump(metadata, temp_file, indent=2)
-                    metadata_file_path = temp_file.name
-                
-                # Upload metadata
-                minio_client.fput_object(
-                    BUCKET_NAME,
-                    "metadata.json",
-                    metadata_file_path,
-                    content_type="application/json"
-                )
-                
-                # Clean up temporary file
-                os.unlink(metadata_file_path)
-                
-                print("✓ Detailed metadata saved")
-            except Exception as e:
-                print(f"Warning: Failed to store detailed metadata: {e}")
-                
-        # Generate the manifest
-        generate_manifest(get_minio_client())
+    if dry_run:
+        return
+
+    # Store detailed metadata for built files to allow proper sorting
+    metadata = load_metadata(out_dir)
+    metadata_changed = False
+    for result in results:
+        if result.get("success") and not result.get("skipped") and result.get("media_key") and result.get("timestamp"):
+            metadata["files"][result["media_key"]] = {
+                "timestamp": result["timestamp"],
+                "year": result["year"],
+                "month": result["month"],
+                "blur_hash": result.get("blur_hash"),
+                "media_sizes": result.get("media_sizes", {}),
+                "media_dimensions": result.get("media_dimensions", {}),
+            }
+            metadata_changed = True
+
+    if metadata_changed:
+        save_metadata(out_dir, metadata)
+        print("✓ Detailed metadata saved")
+
+    generate_manifest(out_dir)
 
 
 def filter_duplicates(image_files: List[str], threshold: int = 5, skip_invalid: bool = True) -> List[str]:
@@ -708,72 +592,47 @@ def filter_duplicates(image_files: List[str], threshold: int = 5, skip_invalid: 
     Filter out duplicate images using perceptual hashing.
     """
     print(f"Finding duplicate images with threshold {threshold}...")
-    
+
     if not image_files:
         return []
-    
-    # Compute hashes for all images
+
     print("Computing image hashes...")
     hash_dict = {}
-    
-    # Create a mapping of files to results for easier failure detection
-    file_to_result = {}
-    for i, file_path in enumerate(image_files):
-        file_to_result[file_path] = None
-    
-    # Use multiprocessing for hash computation
-    num_workers = max(1, cpu_count() - 1)  # Leave one CPU free
-    with ProcessPoolExecutor(max_workers=num_workers) as executor:
-        # Use a dict to track which future corresponds to which file
-        future_to_file = {executor.submit(compute_image_hash, file_path): file_path 
-                         for file_path in image_files}
-        
-        # Process results as they complete
-        for future in tqdm(
-            concurrent.futures.as_completed(future_to_file), 
-            total=len(image_files),
-            desc="Hashing images",
-            unit="img"
-        ):
-            file_path = future_to_file[future]
-            try:
-                result = future.result()
-                file_to_result[file_path] = result
-                
-                if result is not None:
-                    img_path, h_str = result
-                    if h_str not in hash_dict:
-                        hash_dict[h_str] = []
-                    hash_dict[h_str].append(img_path)
-            except Exception as e:
-                print(f"Exception while processing {file_path}: {e}")
-    
-    # Identify files that failed to hash
-    failed_files = [f for f in image_files if file_to_result[f] is None]
-    
+    failed_files = []
+
+    for file_path in image_files:
+        result = compute_image_hash(file_path)
+        if result is None:
+            failed_files.append(file_path)
+            continue
+        img_path, h_str = result
+        if h_str not in hash_dict:
+            hash_dict[h_str] = []
+        hash_dict[h_str].append(img_path)
+
     if not hash_dict:
         print("No valid image hashes found. Returning all files as unique.")
         return image_files
-    
+
     # Find all groups of similar images
     similar_images = []
     processed_hashes = set()
-    
-    for h1_str, img_list1 in tqdm(hash_dict.items(), desc="Finding duplicates", unit="hash"):
+
+    for h1_str, img_list1 in hash_dict.items():
         if h1_str in processed_hashes:
             continue
-            
+
         current_group = set(img_list1)
         processed_hashes.add(h1_str)
-        
+
         try:
             h1 = imagehash.hex_to_hash(h1_str)
-            
+
             # Find all similar hashes
             for h2_str, img_list2 in hash_dict.items():
                 if h2_str in processed_hashes or h2_str == h1_str:
                     continue
-                    
+
                 try:
                     h2 = imagehash.hex_to_hash(h2_str)
                     if h1 - h2 <= threshold:
@@ -782,16 +641,16 @@ def filter_duplicates(image_files: List[str], threshold: int = 5, skip_invalid: 
                 except Exception as e:
                     print(f"Error comparing hashes {h1_str} and {h2_str}: {e}")
                     continue
-            
+
             if current_group:
                 similar_images.append(list(current_group))
         except Exception as e:
             print(f"Error processing hash {h1_str}: {e}")
             continue
-    
+
     # Create a set for tracking unique images to keep
     unique_images = set()
-    
+
     # For each group, keep the oldest image
     for group in similar_images:
         if group:
@@ -804,40 +663,40 @@ def filter_duplicates(image_files: List[str], threshold: int = 5, skip_invalid: 
                 print(f"Error sorting group by creation time: {e}")
                 # If sorting fails, just add the first one
                 unique_images.add(group[0])
-    
+
     # Also add images that have no duplicates (singleton groups)
     for h_str, img_list in hash_dict.items():
         if len(img_list) == 1 and not any(img_list[0] in group for group in similar_images if len(group) > 1):
             unique_images.add(img_list[0])
-    
+
     # Add files that failed hashing based on skip_invalid flag
     if not skip_invalid:
         for file_path in failed_files:
             unique_images.add(file_path)
     else:
         print(f"Skipping {len(failed_files)} invalid/problematic images")
-    
+
     # Print statistics
     total_images = len(image_files)
     unique_count = len(unique_images)
     duplicate_count = total_images - unique_count - (len(failed_files) if skip_invalid else 0)
     failed_count = len(failed_files)
-    
+
     print(f"Deduplication: Found {total_images} total images")
     print(f"Deduplication: Successfully hashed {total_images - failed_count} images")
     print(f"Deduplication: Failed to hash {failed_count} images ({('skipping them' if skip_invalid else 'treating as unique')})")
     print(f"Deduplication: Keeping {unique_count} unique images")
     print(f"Deduplication: Filtered out {duplicate_count} duplicate images")
-    
+
     return list(unique_images)
 
 
 def compute_image_hash(img_path):
     """Compute perceptual hash for a single image."""
     try:
-        # Register HEIF/HEIC opener in the worker process
+        # Register HEIF/HEIC opener
         pillow_heif.register_heif_opener()
-        
+
         # For HEIC files, convert to JPEG first
         if img_path.lower().endswith(('.heic', '.heif')):
             try:
@@ -886,36 +745,36 @@ def create_main_image(file_path: str) -> Tuple[Dict[str, io.BytesIO], Dict[str, 
     try:
         # Get original dimensions
         orig_width, orig_height = base_image.size
-        
+
         for size_name, max_size in IMAGE_SIZES.items():
             max_w, max_h = max_size
-            
+
             # Calculate scaling factor to fit within max_w and max_h
             # while preserving aspect ratio
             ratio = min(max_w / orig_width, max_h / orig_height)
-            
+
             # Don't upscale
             if ratio >= 1.0:
                 new_width, new_height = orig_width, orig_height
             else:
                 new_width = int(orig_width * ratio)
                 new_height = int(orig_height * ratio)
-            
+
             # Create copy and resize
             image = base_image.copy()
             image = image.resize((new_width, new_height), Image.Resampling.LANCZOS)
-            
+
             # Save as WebP
             buffer = io.BytesIO()
             if image.mode == "RGBA":
                 image.save(buffer, format=MAIN_IMAGE_FORMAT, lossless=True)
             else:
                 image.save(buffer, format=MAIN_IMAGE_FORMAT, quality=MAIN_IMAGE_QUALITY, method=6)
-            
+
             buffer.seek(0)
             buffers[size_name] = buffer
             dimensions[size_name] = (new_width, new_height)
-            
+
         return buffers, dimensions
     except Exception as e:
         print(f"Error processing main image for {file_path}: {e}")
@@ -924,10 +783,13 @@ def create_main_image(file_path: str) -> Tuple[Dict[str, io.BytesIO], Dict[str, 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="Upload photos to MinIO with organization"
+        description="Build photos into a folder with organization"
     )
     parser.add_argument(
         "--dir", type=str, default=PHOTOS_DIR, help="Directory containing photos"
+    )
+    parser.add_argument(
+        "--out", type=str, default=OUT_DIR, help="Output folder"
     )
     parser.add_argument(
         "--skip-video-thumbnails",
@@ -937,24 +799,12 @@ if __name__ == "__main__":
     parser.add_argument(
         "--manifest-only",
         action="store_true",
-        help="Only generate manifest without uploading photos",
+        help="Only generate manifest without processing photos",
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Test processing without uploading (identify problem files)",
-    )
-    parser.add_argument(
-        "--workers",
-        type=int,
-        default=MAX_WORKERS_PROCESS,
-        help="Number of worker processes for parallel processing",
-    )
-    parser.add_argument(
-        "--threads",
-        type=int,
-        default=MAX_WORKERS_THREAD,
-        help="Number of upload threads per process",
+        help="Test processing without writing files (identify problem files)",
     )
     parser.add_argument(
         "--dedupe",
@@ -976,13 +826,9 @@ if __name__ == "__main__":
 
     # Set global options from command line
     SKIP_VIDEO_THUMBNAILS = args.skip_video_thumbnails
-    MAX_WORKERS_PROCESS = args.workers
-    MAX_WORKERS_THREAD = args.threads
 
-    # Run the upload or just generate manifest
+    # Build photos or just generate manifest
     if args.manifest_only:
-        minio_client = setup_minio_client()
-        ensure_bucket_exists(minio_client)
-        generate_manifest(minio_client)
+        generate_manifest(args.out)
     else:
-        upload_photos(args.dir, dry_run=args.dry_run, dedupe=args.dedupe, threshold=args.threshold, skip_invalid=not args.include_invalid)
+        build_photos(args.dir, args.out, dry_run=args.dry_run, dedupe=args.dedupe, threshold=args.threshold, skip_invalid=not args.include_invalid)

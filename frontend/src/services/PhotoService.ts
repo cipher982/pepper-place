@@ -1,6 +1,5 @@
-import { Photo, MinioConfig, TimelinePeriod, Manifest } from "../types";
+import { Photo, TimelinePeriod, Manifest } from "../types";
 
-// Single object for cache constants
 const CACHE = {
   KEY_PREFIX: {
     MANIFEST: "photos_manifest_",
@@ -12,47 +11,31 @@ const CACHE = {
   DISABLED: import.meta.env.DEV
 };
 
-// Constants for paths
 const PATHS = {
   MEDIA_PREFIX: "media/",
   THUMBNAIL_PREFIX: "thumbnails/",
   MANIFEST_PATH: "manifest.json"
 };
 
+const BASE_PATH = import.meta.env.BASE_URL.endsWith("/")
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+
 class PhotoService {
-  private bucket: string;
   private baseUrl: string;
   private manifestCache: Manifest | null = null;
-  private manifestCacheKey: string;
-  private timestampCacheKey: string;
+  private manifestCacheKey = CACHE.KEY_PREFIX.MANIFEST;
+  private timestampCacheKey = CACHE.KEY_PREFIX.TIMESTAMP;
 
-  constructor(config: MinioConfig) {
-    this.bucket = config.bucket;
-    
-    // Create bucket-specific cache keys
-    this.manifestCacheKey = `${CACHE.KEY_PREFIX.MANIFEST}${this.bucket}`;
-    this.timestampCacheKey = `${CACHE.KEY_PREFIX.TIMESTAMP}${this.bucket}`;
-    
+  constructor() {
     // In development mode, clear any existing cache
     if (CACHE.DISABLED) {
       localStorage.removeItem(this.manifestCacheKey);
       localStorage.removeItem(this.timestampCacheKey);
       console.log("Development mode: cleared existing cache");
     }
-    
-    // Process endpoint and ensure it has a protocol
-    let endpoint = config.endpoint;
 
-    // If endpoint doesn't have a protocol, add the appropriate one
-    if (!endpoint.startsWith("http://") && !endpoint.startsWith("https://")) {
-      // Always use HTTPS for MinIO (required for CORS to work)
-      endpoint = `https://${endpoint}`;
-    }
-    
-    // Build base URL for direct access (without authentication)
-    this.baseUrl = endpoint.endsWith("/") 
-      ? `${endpoint}${this.bucket}` 
-      : `${endpoint}/${this.bucket}`;
+    this.baseUrl = `${BASE_PATH}photos`;
   }
 
   // Try to load manifest from local storage - simplified
@@ -62,11 +45,11 @@ class PhotoService {
       console.log("Cache disabled in development mode");
       return null;
     }
-    
+
     try {
       const cachedTimestamp = localStorage.getItem(this.timestampCacheKey);
       const cachedManifest = localStorage.getItem(this.manifestCacheKey);
-      
+
       if (!cachedTimestamp || !cachedManifest) {
         return null;
       }
@@ -74,21 +57,21 @@ class PhotoService {
       // Check if cache is still valid
       const timestamp = parseInt(cachedTimestamp, 10);
       const now = Date.now();
-      
+
       if (now - timestamp > CACHE.DURATION) {
         // Cache expired, clear it
         localStorage.removeItem(this.manifestCacheKey);
         localStorage.removeItem(this.timestampCacheKey);
         return null;
       }
-      
+
       // Parse and validate the manifest structure
       const manifest = JSON.parse(cachedManifest) as Manifest;
-      
+
       if (!manifest || !Array.isArray(manifest.photos) || !Array.isArray(manifest.timeline)) {
         return null;
       }
-      
+
       return manifest;
     } catch (error) {
       console.error("Error loading manifest from cache:", error);
@@ -102,7 +85,7 @@ class PhotoService {
     if (CACHE.DISABLED) {
       return;
     }
-    
+
     try {
       localStorage.setItem(this.manifestCacheKey, JSON.stringify(manifest));
       localStorage.setItem(this.timestampCacheKey, Date.now().toString());
@@ -120,11 +103,11 @@ class PhotoService {
       // Let browser handle HTTP caching (ETag, 304 responses)
       // Server should send appropriate Cache-Control headers
       const response = await fetch(manifestUrl);
-      
+
       if (!response.ok) {
         throw new Error(`Failed to fetch manifest: ${response.status} ${response.statusText}`);
       }
-      
+
       // Try to parse as JSON
       let manifest: Manifest;
       try {
@@ -134,16 +117,16 @@ class PhotoService {
         const preview = text.substring(0, 100);
         throw new Error(`Expected JSON but received: ${preview}...`);
       }
-      
+
       // Validate the manifest structure
       if (!manifest || !Array.isArray(manifest.photos) || !Array.isArray(manifest.timeline)) {
         throw new Error("Invalid manifest format: missing photos or timeline arrays");
       }
-      
+
       // Cache in memory and local storage
       this.manifestCache = manifest;
       this.saveManifestToCache(manifest);
-      
+
       return manifest;
     } catch (error) {
       console.error("Error fetching manifest:", error);
@@ -169,18 +152,18 @@ class PhotoService {
     return this.fetchManifest();
   }
 
-  // Clear all manifest cache for this bucket
+  // Clear all manifest cache
   clearCache(): void {
     localStorage.removeItem(this.manifestCacheKey);
     localStorage.removeItem(this.timestampCacheKey);
     this.manifestCache = null;
-    console.log(`Cache cleared for bucket: ${this.bucket}`);
+    console.log("Cache cleared");
   }
 
   async listPhotos(): Promise<Photo[]> {
     try {
       const manifest = await this.getManifest();
-      
+
       // Transform manifest photos to Photo objects with proper URLs
       return manifest.photos.map(photo => {
         const sizes: { [key: string]: string } = {};
@@ -224,7 +207,7 @@ class PhotoService {
   getPhotoUrl(key: string): string {
     return `${this.baseUrl}/${key}`;
   }
-  
+
   // Get thumbnail URL from a media path
   getThumbnailUrl(mediaPath: string): string {
     // Convert from media path to thumbnail path
@@ -235,16 +218,16 @@ class PhotoService {
         // Extract filename and strip size suffixes (e.g., hash_large.webp -> hash)
         const filename = pathParts[3];
         const baseHash = filename.split(".")[0].split("_")[0];
-        
+
         // Reconstruct as thumbnails/YYYY/MM/baseHash.webp
         const thumbnailPath = `${PATHS.THUMBNAIL_PREFIX}${pathParts[1]}/${pathParts[2]}/${baseHash}.webp`;
         return `${this.baseUrl}/${thumbnailPath}`;
       }
     }
-    
+
     // Fallback to an inline SVG placeholder (avoids 404 requests)
     return "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80'%3E%3Crect width='80' height='80' fill='%23e0e0e0'/%3E%3Ctext x='50%25' y='50%25' font-family='Arial' font-size='10' fill='%23999' text-anchor='middle' dominant-baseline='central'%3ENo thumbnail%3C/text%3E%3C/svg%3E";
   }
 }
 
-export default PhotoService; 
+export default PhotoService;

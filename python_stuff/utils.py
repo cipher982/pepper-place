@@ -6,7 +6,6 @@ from PIL.ExifTags import TAGS
 import io
 import subprocess
 import tempfile
-import mimetypes
 import json
 import re
 from typing import Tuple, Optional, List, Any, Dict
@@ -265,28 +264,6 @@ def create_video_thumbnail(video_path: str, size: Tuple[int, int] = (300, -1)) -
     except Exception as e:
         print(f"Unexpected error creating thumbnail for {os.path.basename(video_path)}: {e.__class__.__name__}: {e}")
         return None
-
-
-def get_content_type(
-    file_path: str, video_extensions: List[str], image_extensions: List[str]
-) -> str:
-    """Get the MIME type for a file"""
-    # Add additional mime types not correctly identified by mimetypes
-    if file_path.lower().endswith(".heic"):
-        return "image/heic"
-
-    mime_type, _ = mimetypes.guess_type(file_path)
-    if mime_type:
-        return mime_type
-
-    # Fallback based on extension
-    ext = os.path.splitext(file_path)[1].lower()
-    if ext in image_extensions:
-        return f"image/{ext[1:]}"
-    elif ext in video_extensions:
-        return f"video/{ext[1:]}"
-
-    return "application/octet-stream"
 
 
 def validate_video_file(video_path: str) -> Tuple[bool, str]:

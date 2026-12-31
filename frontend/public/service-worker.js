@@ -1,12 +1,14 @@
 const CACHE_NAME = 'pepper-place-v1';
 const IMAGE_CACHE_NAME = 'pepper-place-images-v1';
 
+const BASE_PATH = new URL('./', self.registration.scope).pathname;
+
 // Assets to cache immediately - only stable ones
 const PRECACHE_ASSETS = [
-  '/',
-  '/index.html',
-  '/manifest.json',
-  '/favicon.ico',
+  BASE_PATH,
+  `${BASE_PATH}index.html`,
+  `${BASE_PATH}manifest.json`,
+  `${BASE_PATH}favicon.ico`,
 ];
 
 self.addEventListener('install', (event) => {
