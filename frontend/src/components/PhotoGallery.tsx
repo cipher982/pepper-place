@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
 // @ts-ignore - Ignoring the type error with ImageGallery import
 import ImageGallery from "react-image-gallery";
-import "react-image-gallery/styles/css/image-gallery.css";
+import "react-image-gallery/styles/image-gallery.css";
 import { Photo } from "../types";
 import useImagePreloader from "../hooks/useImagePreloader";
 import { detectMediaType } from "../utils/media";

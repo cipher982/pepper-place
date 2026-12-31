@@ -39,11 +39,11 @@ This repo contains the code for an interactive timeline of Pepper the dog’s ph
 
 ## Current Frontend Status (October 2025)
 
-• Pre-rendered static HTML is generated during `npm run build` via react-snap, so crawlers receive fully rendered markup.  
+• The frontend is built with Vite and TypeScript (`bun run build`), output to `frontend/dist`.  
 • Image loading uses lazy/async decoding with a capped preload buffer (20 items) and request cancellation to avoid network thrash.  
-• MinIO access is expected over HTTPS in production; for local testing you can still point `REACT_APP_S3_ENDPOINT` at `http://localhost:9000` (update the code if you need mixed protocols).  
-• Basic SEO metadata (canonical URL, Open Graph/Twitter tags, ImageGallery JSON-LD) is baked into `public/index.html`.  
-• A small utility script generates `public/sitemap.xml` during the build; if you need richer entries, extend `scripts/generate-sitemap.js`.  
+• MinIO access is expected over HTTPS in production; for local testing you can still point `VITE_S3_ENDPOINT` at `http://localhost:9000` (update the code if you need mixed protocols).  
+• Basic SEO metadata (canonical URL, Open Graph/Twitter tags, ImageGallery JSON-LD) is baked into `frontend/index.html`.  
+• A small utility script generates `dist/sitemap.xml` during the build; if you need richer entries, extend `scripts/generate-sitemap.js`.  
 
 ## Next Steps & Ideas
 

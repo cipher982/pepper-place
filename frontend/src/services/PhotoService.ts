@@ -9,7 +9,7 @@ const CACHE = {
   // Cache duration in milliseconds (24 hours)
   DURATION: 24 * 60 * 60 * 1000,
   // Disable cache during local development
-  DISABLED: process.env.NODE_ENV === "development"
+  DISABLED: import.meta.env.DEV
 };
 
 // Constants for paths

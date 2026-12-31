@@ -29,12 +29,12 @@ const isDebugMode = (() => {
 
 function App() {
   // Check for configuration errors
-  const configError = !process.env.REACT_APP_S3_ENDPOINT || !process.env.REACT_APP_S3_BUCKET;
+  const configError = !import.meta.env.VITE_S3_ENDPOINT || !import.meta.env.VITE_S3_BUCKET;
 
   // Use config from environment variables (with fallback to prevent undefined)
   const minioConfig = useMemo(() => ({
-    endpoint: process.env.REACT_APP_S3_ENDPOINT || '',
-    bucket: process.env.REACT_APP_S3_BUCKET || '',
+    endpoint: import.meta.env.VITE_S3_ENDPOINT || '',
+    bucket: import.meta.env.VITE_S3_BUCKET || '',
   }), []);
   
   const { photos, timeline, loading, error } = usePhotoData(minioConfig);
@@ -111,12 +111,12 @@ function App() {
           <p>The gallery is not properly configured. Please check environment variables:</p>
           <ul style={{ textAlign: 'left', display: 'inline-block', marginTop: '1rem' }}>
             <li>
-              <strong>REACT_APP_S3_ENDPOINT:</strong>{' '}
-              {process.env.REACT_APP_S3_ENDPOINT || <span style={{ color: '#d32f2f' }}>missing</span>}
+              <strong>VITE_S3_ENDPOINT:</strong>{' '}
+              {import.meta.env.VITE_S3_ENDPOINT || <span style={{ color: '#d32f2f' }}>missing</span>}
             </li>
             <li>
-              <strong>REACT_APP_S3_BUCKET:</strong>{' '}
-              {process.env.REACT_APP_S3_BUCKET || <span style={{ color: '#d32f2f' }}>missing</span>}
+              <strong>VITE_S3_BUCKET:</strong>{' '}
+              {import.meta.env.VITE_S3_BUCKET || <span style={{ color: '#d32f2f' }}>missing</span>}
             </li>
           </ul>
         </ErrorState>

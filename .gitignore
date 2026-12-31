@@ -12,7 +12,7 @@ dog_images_simple/
 
 # React / Node.js
 frontend/node_modules/
-frontend/build/
+frontend/dist/
 frontend/coverage/
 frontend/.pnp
 frontend/.pnp.js

@@ -4,8 +4,8 @@ import PhotoService from "../services/PhotoService";
 
 // Default config
 const DEFAULT_CONFIG: MinioConfig = {
-  endpoint: process.env.REACT_APP_S3_ENDPOINT || "",
-  bucket: process.env.REACT_APP_S3_BUCKET || "",
+  endpoint: import.meta.env.VITE_S3_ENDPOINT || "",
+  bucket: import.meta.env.VITE_S3_BUCKET || "",
 };
 
 // Simplified hook with error states

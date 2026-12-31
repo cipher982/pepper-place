@@ -25,10 +25,12 @@ const manifestPath = process.argv[2] || './public/manifest.json';
 const publicUrl = process.env.PUBLIC_URL || '';
 const baseUrl = process.argv[3] ||
   (publicUrl.startsWith('http') ? publicUrl : 'https://drose.io/pepper/');
-const outputPath = './public/sitemap.xml';
+const outputPath = './dist/sitemap.xml';
 
 function generateSitemap() {
   console.log('⚠️  Note: Generating basic sitemap (photo manifest not accessible during build)');
+
+  fs.mkdirSync(path.dirname(outputPath), { recursive: true });
 
   // Check if manifest exists
   if (!fs.existsSync(manifestPath)) {

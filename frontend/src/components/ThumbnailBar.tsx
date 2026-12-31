@@ -1,6 +1,5 @@
 import React, { useCallback, useRef, useState, useEffect } from "react";
-// @ts-ignore - Ignoring the type error with react-window import
-import { FixedSizeList as List } from "react-window";
+import { Grid, type CellComponentProps, type GridImperativeAPI } from "react-window";
 import { Blurhash } from "react-blurhash";
 import styled from "styled-components";
 import { Photo } from "../types";
@@ -56,17 +55,21 @@ const StyledThumbnail = styled.img<{ $isActive: boolean }>`
   }
 `;
 
-// ThumbnailItem is a single row/column in our virtualized list
-const ThumbnailItem: React.FC<{
-  index: number;
-  style: React.CSSProperties;
-  data: {
-    photos: Photo[];
-    currentIndex: number;
-    onSelect: (index: number) => void;
-  };
-}> = ({ index, style, data }) => {
-  const { photos, currentIndex, onSelect } = data;
+interface ThumbnailItemProps {
+  photos: Photo[];
+  currentIndex: number;
+  onSelect: (index: number) => void;
+}
+
+// ThumbnailItem is a single cell in our virtualized list
+const ThumbnailItem = ({
+  columnIndex,
+  style,
+  photos,
+  currentIndex,
+  onSelect,
+}: CellComponentProps<ThumbnailItemProps>) => {
+  const index = columnIndex;
   const photo = photos[index];
   const [loaded, setLoaded] = useState(false);
   
@@ -119,7 +122,7 @@ const ThumbnailBar: React.FC<ThumbnailBarProps> = ({
   itemSize = 80,
 }) => {
   // When current index changes, scroll to it
-  const listRef = React.useRef<List>(null);
+  const listRef = useRef<GridImperativeAPI>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(800); // Default fallback width
   
@@ -144,27 +147,27 @@ const ThumbnailBar: React.FC<ThumbnailBarProps> = ({
   }, []);
   
   React.useEffect(() => {
-    if (listRef.current) {
-      listRef.current.scrollToItem(currentIndex, "center");
+    if (listRef.current && currentIndex >= 0 && currentIndex < photos.length) {
+      listRef.current.scrollToColumn({ index: currentIndex, align: "center" });
     }
-  }, [currentIndex]);
+  }, [currentIndex, photos.length]);
   
   return (
     <StyledThumbnailBar ref={containerRef}>
       {containerWidth > 0 && (
-        // @ts-ignore - Bypassing type checking for List component
-        <List
-          ref={listRef}
+        <Grid
+          gridRef={listRef}
           className="react-window-list"
-          layout="horizontal"
-          itemCount={photos.length}
-          itemSize={itemSize}
-          height={itemSize + 16}
-          width={containerWidth}
-          itemData={{ photos, currentIndex, onSelect }}
-        >
-          {ThumbnailItem}
-        </List>
+          cellComponent={ThumbnailItem}
+          cellProps={{ photos, currentIndex, onSelect }}
+          columnCount={photos.length}
+          columnWidth={itemSize}
+          rowCount={1}
+          rowHeight={itemSize + 16}
+          defaultHeight={itemSize + 16}
+          defaultWidth={containerWidth}
+          style={{ height: itemSize + 16, width: containerWidth }}
+        />
       )}
     </StyledThumbnailBar>
   );

@@ -2,72 +2,30 @@
   "name": "pepper-place",
   "version": "0.1.0",
   "private": true,
-  "dependencies": {
-    "@testing-library/dom": "^10.4.0",
-    "@testing-library/jest-dom": "^6.6.3",
-    "@testing-library/react": "^14.0.0",
-    "@testing-library/user-event": "^14.5.2",
-    "@types/jest": "^29.5.12",
-    "@types/node": "^20.11.30",
-    "@types/react": "^18.2.67",
-    "@types/react-dom": "^18.2.22",
-    "@types/react-image-gallery": "^1.2.4",
-    "@types/react-slider": "^1.3.6",
-    "@types/react-window": "^1.8.8",
-    "@types/styled-components": "^5.1.34",
-    "react": "^18.2.0",
-    "react-blurhash": "^0.3.0",
-    "react-dom": "^18.2.0",
-    "react-image-gallery": "^1.4.0",
-    "react-scripts": "5.0.1",
-    "react-slider": "^2.0.6",
-    "react-window": "^1.8.11",
-    "styled-components": "^6.1.8",
-    "typescript": "^4.9.5",
-    "web-vitals": "^3.5.2"
-  },
+  "type": "module",
   "scripts": {
-    "start": "react-scripts start",
-    "generate-sitemap": "node scripts/generate-sitemap.js",
-    "build": "react-scripts build",
-    "build:prerender": "npm run generate-sitemap && npm run build && react-snap",
-    "test": "react-scripts test",
-    "eject": "react-scripts eject",
-    "lint": "eslint src --ext .js,.jsx,.ts,.tsx"
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && bun scripts/generate-sitemap.js",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
   },
-  "eslintConfig": {
-    "extends": [
-      "react-app",
-      "react-app/jest"
-    ]
-  },
-  "browserslist": {
-    "production": [
-      ">0.2%",
-      "not dead",
-      "not op_mini all"
-    ],
-    "development": [
-      "last 1 chrome version",
-      "last 1 firefox version",
-      "last 1 safari version"
-    ]
+  "dependencies": {
+    "@babel/runtime": "^8.1.8",
+    "react": "^18.3.1",
+    "react-blurhash": "^0.3.0",
+    "react-dom": "^18.3.1",
+    "react-image-gallery": "^2.1.2",
+    "react-slider": "^2.0.6",
+    "react-window": "^2.5.8",
+    "styled-components": "^6.7.0"
   },
   "devDependencies": {
-    "react-snap": "^1.23.0"
-  },
-  "reactSnap": {
-    "inlineCss": true,
-    "minifyHtml": {
-      "collapseWhitespace": true,
-      "removeComments": true
-    },
-    "puppeteerArgs": [
-      "--no-sandbox",
-      "--disable-setuid-sandbox"
-    ],
-    "include": [
-      "/"
-    ]
+    "@types/node": "^26.6.12",
+    "@types/react": "^18.3.33",
+    "@types/react-dom": "^18.3.7",
+    "@types/react-slider": "1.3.6",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
   }
 }
