@@ -82,6 +82,7 @@ const ThumbnailItem = ({
   return (
     <div style={{ 
       ...style, 
+      top: 0,
       padding: 4, 
       boxSizing: "border-box",
       height: "100%",

@@ -38,6 +38,14 @@ export const GalleryContainer = styled.div`
     position: relative;
     max-width: 100%; /* Never exceed the container */
   }
+
+  /* v2 lays all slides out in a flex row, so the track must be bounded by the
+     fixed-height wrapper or the tallest cloned slide sets the row height. */
+  .image-gallery-slide-wrapper > .image-gallery-swipe,
+  .image-gallery-slide-wrapper > .image-gallery-swipe .image-gallery-slides,
+  .image-gallery-slide-wrapper > .image-gallery-swipe .image-gallery-slides-container {
+    height: 100%;
+  }
   
   .image-gallery-slide-wrapper {
     /* Changed fixed height to responsive values */
@@ -211,6 +219,63 @@ export const GalleryContainer = styled.div`
     }
   }
 
+  /* Match the previous gallery control geometry and icon stroke. */
+  .image-gallery-left-nav,
+  .image-gallery-right-nav {
+    padding: 50px 10px;
+
+    @media (max-width: ${({ theme }) => theme.breakpoints.sm}) {
+      padding: 5px;
+    }
+  }
+
+  .image-gallery-left-nav .image-gallery-svg,
+  .image-gallery-right-nav .image-gallery-svg {
+    width: 60px;
+    height: 120px;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+
+    @media (max-width: ${({ theme }) => theme.breakpoints.md}) {
+      width: 36px;
+      height: 72px;
+    }
+
+    @media (max-width: 480px) {
+      width: 24px;
+      height: 48px;
+    }
+  }
+
+  .image-gallery-fullscreen-button .image-gallery-svg {
+    width: 28px;
+    height: 28px;
+
+    @media (max-width: ${({ theme }) => theme.breakpoints.md}) {
+      width: 24px;
+      height: 24px;
+    }
+
+    @media (max-width: 480px) {
+      width: 16px;
+      height: 16px;
+    }
+  }
+
+  .image-gallery-fullscreen-button {
+    @media (max-width: ${({ theme }) => theme.breakpoints.md}) {
+      padding: 15px;
+    }
+
+    @media (max-width: 480px) {
+      padding: 10px;
+    }
+
+    @media (max-width: ${({ theme }) => theme.breakpoints.sm}) {
+      padding: 5px;
+    }
+  }
+
   .image-loading {
     opacity: 0.5;
   }
@@ -329,13 +394,13 @@ export const PlayPauseIndicator = styled.div`
 export const StyledProgressiveImage = styled.img<{ $loaded: boolean }>`
   max-height: 100%;
   max-width: 100%;
-  object-fit: cover;
+  object-fit: contain;
   transition: opacity ${({ theme }) => theme.transitions.medium};
   opacity: ${({ $loaded }) => ($loaded ? "1" : "0.5")};
 
-  /* Ensure images are responsive */
+  /* Keep the intrinsic aspect ratio within the gallery frame */
   width: 100%;
-  height: 100%;
+  height: auto;
 `;
 
 export const ShareButton = styled.button<{ $isOpen: boolean }>`

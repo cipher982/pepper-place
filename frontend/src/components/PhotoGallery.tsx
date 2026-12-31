@@ -24,6 +24,40 @@ const SHARE_TEXT = "Check out Pepper's photo journey - 10 years of adventures! ð
 
 type SharePlatform = "twitter" | "facebook" | "pinterest" | "copy";
 
+const FullscreenButton = ({
+  onClick,
+  isFullscreen,
+}: {
+  onClick: React.MouseEventHandler<HTMLButtonElement>;
+  isFullscreen: boolean;
+}) => (
+  <button
+    type="button"
+    className="image-gallery-icon image-gallery-fullscreen-button"
+    aria-label="Open Fullscreen"
+    onClick={onClick}
+  >
+    <svg
+      className="image-gallery-svg"
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path
+        d={
+          isFullscreen
+            ? "M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"
+            : "M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"
+        }
+      />
+    </svg>
+  </button>
+);
+
 interface PhotoGalleryProps {
   photos: Photo[];
   initialYear?: number;
@@ -277,6 +311,9 @@ const PhotoGallery: React.FC<PhotoGalleryProps> = ({
         slideInterval={3000}
         lazyLoad={true}
         disableKeyDown={false} // Enable component's built-in keyboard handling
+        renderFullscreenButton={(onClick: React.MouseEventHandler<HTMLButtonElement>, isFullscreen: boolean) => (
+          <FullscreenButton onClick={onClick} isFullscreen={isFullscreen} />
+        )}
       />
       
       {/* Add our custom virtualized ThumbnailBar */}
